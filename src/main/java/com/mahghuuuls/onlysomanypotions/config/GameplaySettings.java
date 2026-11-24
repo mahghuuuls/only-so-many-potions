@@ -4,7 +4,9 @@ import com.mahghuuuls.onlysomanypotions.policy.EffectClassificationPolicy;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
+import javax.annotation.Nullable;
 
 /**
  * Immutable validated snapshot of authoritative server gameplay settings.
@@ -20,6 +22,19 @@ public final class GameplaySettings {
             "ebwizardry:medium_mana_flask",
             "ebwizardry:large_mana_flask"
     };
+
+    public static boolean isDefaultManaConsumable(@Nullable String itemId) {
+        if (itemId == null) {
+            return false;
+        }
+        String normalized = itemId.toLowerCase(Locale.ROOT);
+        for (String def : DEFAULT_MANA_CONSUMABLES) {
+            if (def.equals(normalized)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private final boolean effectCapEnabled;
     private final int maxCountedEffects;

@@ -2,6 +2,7 @@ package com.mahghuuuls.onlysomanypotions.server;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.EnumActionResult;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
@@ -22,10 +23,26 @@ public final class ServerRestrictionEventHandler {
             return;
         }
         EntityPlayerMP player = (EntityPlayerMP) event.getEntityPlayer();
-        if (PotionInterceptionService.shouldBlockDrinkStart(player, event.getItemStack())) {
+        boolean blocked = PotionInterceptionService.isSupportedDrinkablePotion(event.getItemStack())
+                ? PotionInterceptionService.shouldBlockDrinkStart(player, event.getItemStack())
+                : ManaConsumableService.shouldBlockManaStart(player, event.getItemStack());
+        if (blocked) {
             event.setCancellationResult(EnumActionResult.FAIL);
             event.setCanceled(true);
         }
+    }
+
+    @SubscribeEvent
+    public void onItemUseFinish(LivingEntityUseItemEvent.Finish event) {
+        if (event.getEntityLiving().world.isRemote || !(event.getEntityLiving() instanceof EntityPlayerMP)) {
+            return;
+        }
+        ManaConsumableService.onItemUseFinish(
+                (EntityPlayerMP) event.getEntityLiving(),
+                event.getItem(),
+                event.getResultStack(),
+                PotionInterceptionService.isSupportedDrinkablePotion(event.getItem())
+        );
     }
 
     @SubscribeEvent

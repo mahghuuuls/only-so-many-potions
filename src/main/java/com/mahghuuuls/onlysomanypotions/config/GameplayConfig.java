@@ -160,7 +160,7 @@ public final class GameplayConfig {
             for (String itemId : settings.getSupportedManaConsumables()) {
                 ResourceLocation rl = new ResourceLocation(itemId);
                 Item item = ForgeRegistries.ITEMS.getValue(rl);
-                if (item == null && !isDefaultWizardryFlask(itemId)) {
+                if (item == null && !GameplaySettings.isDefaultManaConsumable(itemId)) {
                     OnlySoManyPotionsMod.LOGGER.warn(
                             "Gameplay config supportedManaConsumables references unknown item ID '{}' (mod absent or typo).",
                             itemId
@@ -168,15 +168,6 @@ public final class GameplayConfig {
                 }
             }
         }
-    }
-
-    private static boolean isDefaultWizardryFlask(String itemId) {
-        for (String def : GameplaySettings.DEFAULT_MANA_CONSUMABLES) {
-            if (def.equals(itemId)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void validatePotionIds(String keyName, Set<String> ids, boolean warnInstant) {

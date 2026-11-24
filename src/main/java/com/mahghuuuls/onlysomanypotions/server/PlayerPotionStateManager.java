@@ -23,6 +23,7 @@ import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.FakePlayer;
 
@@ -69,6 +70,7 @@ public final class PlayerPotionStateManager {
     public static void onPlayerLogout(EntityPlayerMP player) {
         long now = nowEpochMs();
         PotionInterceptionService.clearPlayerFeedbackState(player.getUniqueID());
+        ManaConsumableService.clearPlayerState(player.getUniqueID());
         PlayerRestrictionState state = CACHE.remove(player.getUniqueID());
         if (state != null) {
             persistToNbt(player, state, now);
@@ -177,9 +179,18 @@ public final class PlayerPotionStateManager {
         NetworkHandler.sendSync(player, snapshot, resetActiveHand);
     }
 
+    public static void sendActionBar(EntityPlayerMP player, String translationKey, Object... args) {
+        player.sendStatusMessage(new TextComponentTranslation(translationKey, args), true);
+    }
+
+    public static long formatRemainingSecondsCeil(long remainingMs) {
+        return Math.max(1L, (remainingMs + 999L) / 1000L);
+    }
+
     public static void clearCache() {
         CACHE.clear();
         PotionInterceptionService.clearAllFeedbackState();
+        ManaConsumableService.clearAllState();
     }
 
     public static Map<String, Integer> collectActiveEffectDurations(EntityPlayer player) {

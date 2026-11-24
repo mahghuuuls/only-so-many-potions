@@ -31,7 +31,6 @@ import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.potion.PotionUtils;
 import net.minecraft.stats.StatList;
-import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 
 /**
@@ -74,7 +73,7 @@ public final class PotionInterceptionService {
         GameplaySettings settings = GameplayConfig.get();
         PlayerRestrictionState state = PlayerPotionStateManager.getOrLoad(player);
         List<PotionEffect> effects = PotionUtils.getEffectsFromStack(stack);
-        DrinkCheckResult check = checkDrinkEligibility(player, effects, state, settings, now);
+        DrinkCheckResult check = checkDrinkEligibility(player, stack, effects, state, settings, now);
         if (check.blocked) {
             sendActionBar(player, check.messageKey, check.messageArgs);
             player.resetActiveHand();
@@ -106,7 +105,7 @@ public final class PotionInterceptionService {
         PlayerRestrictionState state = PlayerPotionStateManager.getOrLoad(player);
         List<PotionEffect> effects = PotionUtils.getEffectsFromStack(stack);
 
-        DrinkCheckResult check = checkDrinkEligibility(player, effects, state, settings, now);
+        DrinkCheckResult check = checkDrinkEligibility(player, stack, effects, state, settings, now);
         if (check.blocked) {
             sendActionBar(player, check.messageKey, check.messageArgs);
             player.resetActiveHand();
@@ -164,6 +163,7 @@ public final class PotionInterceptionService {
                     now
             );
         }
+        boolean manaStarted = ManaConsumableService.recordDualPotionManaUse(player, item, state, settings, now);
 
         player.addStat(StatList.getObjectUseStats(item));
         PlayerPotionStateManager.persistAndSync(player, state, now);
@@ -173,7 +173,9 @@ public final class PotionInterceptionService {
                 "DRINK_ALLOWED",
                 "tracked=" + trackedNow + " occupied=" + state.getAllowanceState().getOccupiedCount()
                         + "/" + settings.getMaxCountedEffects()
-                        + " drinkingStarted=" + drinkingStarted + " healingStarted=" + healingStarted
+                        + " drinkingStarted=" + drinkingStarted
+                        + " healingStarted=" + healingStarted
+                        + " manaStarted=" + manaStarted
         );
 
         if (!player.capabilities.isCreativeMode) {
@@ -545,17 +547,22 @@ public final class PotionInterceptionService {
     }
 
     public static void sendActionBar(EntityPlayerMP player, String translationKey, Object... args) {
-        player.sendStatusMessage(new TextComponentTranslation(translationKey, args), true);
+        PlayerPotionStateManager.sendActionBar(player, translationKey, args);
     }
 
     public static long formatRemainingSecondsCeil(long remainingMs) {
-        return Math.max(1L, (remainingMs + 999L) / 1000L);
+        return PlayerPotionStateManager.formatRemainingSecondsCeil(remainingMs);
     }
 
-    private static DrinkCheckResult checkDrinkEligibility(
-            EntityPlayerMP player,
-            List<PotionEffect> effects,
+    /**
+     * Pure decision boundary for drinkable potion eligibility, including concurrent dual potion+mana checks.
+     */
+    public static DrinkCheckResult planDrinkEligibility(
+            @Nullable String itemId,
+            List<EffectCandidate> candidates,
+            boolean recipientUndead,
             PlayerRestrictionState state,
+            Map<String, ActiveEffectSnapshot> activeSnapshots,
             GameplaySettings settings,
             long now) {
         if (settings.getDrinkingCooldownSeconds() > 0) {
@@ -569,7 +576,7 @@ public final class PotionInterceptionService {
             }
         }
 
-        if (settings.getHealingCooldownSeconds() > 0 && containsInstantHealth(effects, player)) {
+        if (settings.getHealingCooldownSeconds() > 0 && containsInstantHealthCandidate(candidates, recipientUndead)) {
             long healRem = state.getCooldownState().getRemainingMs(CooldownType.HEALING, now);
             if (healRem > 0L) {
                 return DrinkCheckResult.blocked(
@@ -580,9 +587,17 @@ public final class PotionInterceptionService {
             }
         }
 
-        Map<String, ActiveEffectSnapshot> activeSnapshots = PlayerPotionStateManager.collectActiveEffectSnapshots(player);
+        long manaRem = ManaConsumableService.getBlockingManaRemainingMs(itemId, state, settings, now);
+        if (manaRem > 0L) {
+            return DrinkCheckResult.blocked(
+                    "MANA_COOLDOWN",
+                    "osmp.actionbar.blocked.mana",
+                    Long.valueOf(formatRemainingSecondsCeil(manaRem))
+            );
+        }
+
         AllowanceEvaluation eval = AllowanceEvaluator.evaluate(
-                toCandidates(effects),
+                candidates,
                 state.getAllowanceState().getOccupiedEffectIds(),
                 activeSnapshots,
                 settings.getClassificationPolicy(),
@@ -600,16 +615,37 @@ public final class PotionInterceptionService {
         return DrinkCheckResult.allowed(eval);
     }
 
-    private static boolean containsInstantHealth(List<PotionEffect> effects, EntityPlayerMP player) {
-        for (PotionEffect effect : effects) {
-            if (isPotionInstantHealing(effect.getPotion(), player)) {
+    private static DrinkCheckResult checkDrinkEligibility(
+            EntityPlayerMP player,
+            ItemStack stack,
+            List<PotionEffect> effects,
+            PlayerRestrictionState state,
+            GameplaySettings settings,
+            long now) {
+        return planDrinkEligibility(
+                ManaConsumableService.getItemId(stack.getItem()),
+                toCandidates(effects),
+                player.isEntityUndead(),
+                state,
+                PlayerPotionStateManager.collectActiveEffectSnapshots(player),
+                settings,
+                now
+        );
+    }
+
+    private static boolean containsInstantHealthCandidate(List<EffectCandidate> candidates, boolean recipientUndead) {
+        if (recipientUndead) {
+            return false;
+        }
+        for (EffectCandidate candidate : candidates) {
+            if (candidate.isInstant() && "minecraft:instant_health".equals(candidate.getEffectId())) {
                 return true;
             }
         }
         return false;
     }
 
-    private static final class DrinkCheckResult {
+    public static final class DrinkCheckResult {
         final boolean blocked;
         final String reasonCode;
         final String messageKey;
