@@ -68,6 +68,7 @@ public final class PlayerPotionStateManager {
 
     public static void onPlayerLogout(EntityPlayerMP player) {
         long now = nowEpochMs();
+        PotionInterceptionService.clearPlayerFeedbackState(player.getUniqueID());
         PlayerRestrictionState state = CACHE.remove(player.getUniqueID());
         if (state != null) {
             persistToNbt(player, state, now);
@@ -178,6 +179,7 @@ public final class PlayerPotionStateManager {
 
     public static void clearCache() {
         CACHE.clear();
+        PotionInterceptionService.clearAllFeedbackState();
     }
 
     public static Map<String, Integer> collectActiveEffectDurations(EntityPlayer player) {

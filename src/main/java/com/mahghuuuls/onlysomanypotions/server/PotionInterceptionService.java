@@ -7,11 +7,17 @@ import com.mahghuuuls.onlysomanypotions.policy.ActiveEffectSnapshot;
 import com.mahghuuuls.onlysomanypotions.policy.AllowanceEvaluation;
 import com.mahghuuuls.onlysomanypotions.policy.AllowanceEvaluator;
 import com.mahghuuuls.onlysomanypotions.policy.EffectCandidate;
+import com.mahghuuuls.onlysomanypotions.policy.EffectClassificationPolicy;
 import com.mahghuuuls.onlysomanypotions.state.CooldownType;
 import com.mahghuuuls.onlysomanypotions.state.PlayerRestrictionState;
+import com.mahghuuuls.onlysomanypotions.state.PotionContribution;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.entity.Entity;
@@ -32,7 +38,18 @@ import net.minecraft.world.World;
  * Authoritative server coordinator for drinkable, splash, and lingering potion interception.
  */
 public final class PotionInterceptionService {
+    public static final long PASSIVE_FEEDBACK_COOLDOWN_MS = 2000L;
+    private static final Map<UUID, Long> LAST_PASSIVE_FEEDBACK_MS = new HashMap<>();
+
     private PotionInterceptionService() {
+    }
+
+    public static void clearPlayerFeedbackState(UUID playerId) {
+        LAST_PASSIVE_FEEDBACK_MS.remove(playerId);
+    }
+
+    public static void clearAllFeedbackState() {
+        LAST_PASSIVE_FEEDBACK_MS.clear();
     }
 
     public static boolean isSupportedDrinkablePotion(ItemStack stack) {
@@ -127,10 +144,7 @@ public final class PotionInterceptionService {
                 EffectCandidate candidate = toCandidate(effect, id);
                 player.addPotionEffect(new PotionEffect(effect));
                 if (candidate != null && check.evaluation.shouldTrackContribution(candidate)) {
-                    PotionEffect active = player.getActivePotionEffect(potion);
-                    if (active != null && active.getDuration() > 0) {
-                        state.getAllowanceState().recordContribution(id, effect.getDuration(), effect.getAmplifier());
-                        state.getAllowanceState().getContribution(id).clampToActiveDuration(active.getDuration());
+                    if (recordTrackedContribution(player, state, potion, id, effect.getDuration(), effect.getAmplifier())) {
                         trackedNow.add(id);
                     }
                 }
@@ -169,6 +183,318 @@ public final class PotionInterceptionService {
             player.inventory.addItemStackToInventory(new ItemStack(Items.GLASS_BOTTLE));
         }
         return stack;
+    }
+
+    /**
+     * Evaluates and applies a splash potion's effects to one managed player as a group.
+     * Drinking cooldown is never checked or started on splash receipt.
+     */
+    public static void handleSplashApply(
+            Entity source,
+            @Nullable Entity indirectSource,
+            EntityPlayerMP player,
+            List<PotionEffect> effects,
+            double scaleFactor) {
+        applyGroupEffects("SPLASH_APPLY", source, indirectSource, player, effects, scaleFactor, true);
+    }
+
+    /**
+     * Evaluates and applies a lingering cloud pulse's effects to one managed player as a group.
+     * Returns true when at least one effect applied (allowing cloud shrinkage), or false when all
+     * effects in this pulse were rejected (skipping cloud radius/duration shrinkage).
+     */
+    public static boolean handleLingeringApply(
+            Entity source,
+            @Nullable Entity indirectSource,
+            EntityPlayerMP player,
+            List<PotionEffect> effects) {
+        return applyGroupEffects("LINGERING_APPLY", source, indirectSource, player, effects, 0.5D, false);
+    }
+
+    public static int computeSplashDuration(int baseDuration, double scaleFactor) {
+        return (int) (scaleFactor * (double) baseDuration + 0.5D);
+    }
+
+    public static boolean shouldEmitPassiveFeedback(long lastSentMs, long nowMs) {
+        return lastSentMs < 0L || nowMs < lastSentMs || (nowMs - lastSentMs) >= PASSIVE_FEEDBACK_COOLDOWN_MS;
+    }
+
+    public static boolean shouldSuppressInstantHealing(
+            boolean recipientUndead,
+            int healingCooldownSeconds,
+            boolean healingCooldownActive) {
+        return !recipientUndead && healingCooldownSeconds > 0 && healingCooldownActive;
+    }
+
+    /**
+     * Pure decision boundary for a splash or lingering effect group on one recipient.
+     * Computes group slot admission, healing suppression, diagnostic breakdowns, and whether
+     * at least one effect in the pulse applies (which governs lingering cloud shrinkage).
+     */
+    public static GroupPulsePlan planGroupPulse(
+            List<EffectCandidate> candidates,
+            Set<String> occupiedPotionSlots,
+            Map<String, ActiveEffectSnapshot> activeSnapshots,
+            EffectClassificationPolicy classificationPolicy,
+            boolean capEnabled,
+            int maxCountedEffects,
+            boolean recipientUndead,
+            int healingCooldownSeconds,
+            boolean healingCooldownActive) {
+        List<EffectCandidate> lastingCandidates = new ArrayList<>();
+        for (EffectCandidate candidate : candidates) {
+            if (!candidate.isInstant()) {
+                lastingCandidates.add(candidate);
+            }
+        }
+        AllowanceEvaluation eval = AllowanceEvaluator.evaluate(
+                lastingCandidates,
+                occupiedPotionSlots,
+                activeSnapshots,
+                classificationPolicy,
+                capEnabled,
+                maxCountedEffects
+        );
+        boolean suppressHealing = shouldSuppressInstantHealing(
+                recipientUndead,
+                healingCooldownSeconds,
+                healingCooldownActive
+        );
+        boolean anyApplicable = false;
+        boolean healingBlocked = false;
+        for (EffectCandidate candidate : candidates) {
+            if (candidate.isInstant()) {
+                if ("minecraft:instant_health".equals(candidate.getEffectId()) && !recipientUndead) {
+                    if (suppressHealing) {
+                        healingBlocked = true;
+                    } else {
+                        anyApplicable = true;
+                    }
+                } else {
+                    anyApplicable = true;
+                }
+            } else if (eval.shouldApplyEffect(candidate)) {
+                anyApplicable = true;
+            }
+        }
+        List<String> admittedCounted = eval.areNewCountedEffectsAdmitted()
+                ? new ArrayList<>(eval.getNewCountedEffectIds())
+                : Collections.<String>emptyList();
+        List<String> rejectedCounted = eval.areNewCountedEffectsAdmitted()
+                ? Collections.<String>emptyList()
+                : new ArrayList<>(eval.getNewCountedEffectIds());
+        List<String> refreshedCounted = new ArrayList<>(eval.getRefreshedCountedEffectIds());
+        return new GroupPulsePlan(
+                eval,
+                anyApplicable,
+                healingBlocked,
+                admittedCounted,
+                rejectedCounted,
+                refreshedCounted
+        );
+    }
+
+    private static boolean applyGroupEffects(
+            String eventType,
+            Entity source,
+            @Nullable Entity indirectSource,
+            EntityPlayerMP player,
+            List<PotionEffect> rawEffects,
+            double instantScale,
+            boolean applySplashScaling) {
+        if (!PlayerPotionStateManager.isManagedPlayer(player) || rawEffects == null || rawEffects.isEmpty()) {
+            return false;
+        }
+        long now = PlayerPotionStateManager.nowEpochMs();
+        GameplaySettings settings = GameplayConfig.get();
+        PlayerRestrictionState state = PlayerPotionStateManager.getOrLoad(player);
+
+        List<ScaledEffect> activeBatch = new ArrayList<>(rawEffects.size());
+        List<EffectCandidate> allCandidates = new ArrayList<>(rawEffects.size());
+        for (PotionEffect effect : rawEffects) {
+            if (effect == null || effect.getPotion() == null) {
+                continue;
+            }
+            Potion potion = effect.getPotion();
+            String id = PlayerPotionStateManager.getPotionId(potion);
+            if (potion.isInstant()) {
+                EffectCandidate candidate = id != null
+                        ? new EffectCandidate(id, 0, effect.getAmplifier(), potion.isBadEffect(), true)
+                        : null;
+                if (candidate != null) {
+                    allCandidates.add(candidate);
+                }
+                activeBatch.add(new ScaledEffect(effect, potion, id, 0, candidate));
+            } else {
+                int duration = applySplashScaling
+                        ? computeSplashDuration(effect.getDuration(), instantScale)
+                        : effect.getDuration();
+                if (applySplashScaling && duration <= 20) {
+                    continue;
+                }
+                EffectCandidate candidate = id != null
+                        ? new EffectCandidate(id, duration, effect.getAmplifier(), potion.isBadEffect(), false)
+                        : null;
+                if (candidate != null) {
+                    allCandidates.add(candidate);
+                }
+                activeBatch.add(new ScaledEffect(effect, potion, id, duration, candidate));
+            }
+        }
+
+        if (activeBatch.isEmpty()) {
+            return false;
+        }
+
+        Map<String, ActiveEffectSnapshot> activeSnapshots = PlayerPotionStateManager.collectActiveEffectSnapshots(player);
+        boolean healingCooldownActive = state.getCooldownState().isActive(CooldownType.HEALING, now);
+        GroupPulsePlan plan = planGroupPulse(
+                allCandidates,
+                state.getAllowanceState().getOccupiedEffectIds(),
+                activeSnapshots,
+                settings.getClassificationPolicy(),
+                settings.isEffectCapEnabled(),
+                settings.getMaxCountedEffects(),
+                player.isEntityUndead(),
+                settings.getHealingCooldownSeconds(),
+                healingCooldownActive
+        );
+        AllowanceEvaluation eval = plan.getEvaluation();
+
+        boolean anyApplied = false;
+        boolean healed = false;
+        boolean healingBlocked = plan.isHealingBlocked();
+        long healingRemainingMs = healingBlocked
+                ? state.getCooldownState().getRemainingMs(CooldownType.HEALING, now)
+                : 0L;
+        boolean stateChanged = false;
+
+        for (ScaledEffect entry : activeBatch) {
+            if (entry.potion.isInstant()) {
+                if (isPotionInstantHealing(entry.potion, player)) {
+                    if (healingBlocked) {
+                        continue;
+                    }
+                    anyApplied = true;
+                    if (applyInstantHealingAndDetectRestore(
+                            entry.potion,
+                            source,
+                            indirectSource,
+                            player,
+                            entry.original.getAmplifier(),
+                            instantScale)) {
+                        healed = true;
+                    }
+                } else {
+                    entry.potion.affectEntity(source, indirectSource, player, entry.original.getAmplifier(), instantScale);
+                    anyApplied = true;
+                }
+            } else {
+                if (entry.candidate != null && !eval.shouldApplyEffect(entry.candidate)) {
+                    continue;
+                }
+                PotionEffect appliedEffect = applySplashScaling
+                        ? new PotionEffect(
+                                entry.potion,
+                                entry.duration,
+                                entry.original.getAmplifier(),
+                                entry.original.getIsAmbient(),
+                                entry.original.doesShowParticles())
+                        : new PotionEffect(entry.original);
+                player.addPotionEffect(appliedEffect);
+                anyApplied = true;
+                if (entry.candidate != null && eval.shouldTrackContribution(entry.candidate)) {
+                    if (recordTrackedContribution(player, state, entry.potion, entry.id, entry.duration, entry.original.getAmplifier())) {
+                        stateChanged = true;
+                    }
+                }
+            }
+        }
+
+        boolean healingStarted = false;
+        if (healed) {
+            healingStarted = state.getCooldownState().startCooldown(
+                    CooldownType.HEALING,
+                    settings.getHealingCooldownSeconds(),
+                    now
+            );
+            if (healingStarted) {
+                stateChanged = true;
+            }
+        }
+
+        if (stateChanged) {
+            PlayerPotionStateManager.persistAndSync(player, state, now);
+        }
+
+        if (eval.isBlockedByCap()) {
+            sendThrottledPassiveActionBar(
+                    player,
+                    now,
+                    "osmp.actionbar.blocked.cap",
+                    Integer.valueOf(eval.getOccupiedBefore()),
+                    Integer.valueOf(eval.getMaxSlots())
+            );
+        } else if (healingBlocked) {
+            sendThrottledPassiveActionBar(
+                    player,
+                    now,
+                    "osmp.actionbar.blocked.healing",
+                    Long.valueOf(formatRemainingSecondsCeil(healingRemainingMs))
+            );
+        }
+
+        DiagnosticLogger.logTransition(
+                player.getName(),
+                eventType,
+                "anyApplied=" + anyApplied
+                        + " admitted=" + plan.getAdmittedCountedIds()
+                        + " rejected=" + plan.getRejectedCountedIds()
+                        + " refreshed=" + plan.getRefreshedCountedIds()
+                        + " healingBlocked=" + healingBlocked
+                        + " healingStarted=" + healingStarted
+                        + " occupied=" + state.getAllowanceState().getOccupiedCount()
+                        + "/" + settings.getMaxCountedEffects()
+        );
+        return anyApplied;
+    }
+
+    private static boolean recordTrackedContribution(
+            EntityPlayerMP player,
+            PlayerRestrictionState state,
+            Potion potion,
+            String id,
+            int duration,
+            int amplifier) {
+        PotionEffect active = player.getActivePotionEffect(potion);
+        if (active == null || active.getDuration() <= 0) {
+            return false;
+        }
+        PotionContribution before = state.getAllowanceState().getContribution(id);
+        int prevTicks = before != null ? before.getRemainingTicks() : -1;
+        int prevAmp = before != null ? before.getAmplifier() : -1;
+        state.getAllowanceState().recordContribution(id, duration, amplifier);
+        PotionContribution after = state.getAllowanceState().getContribution(id);
+        if (after == null) {
+            return false;
+        }
+        after.clampToActiveDuration(active.getDuration());
+        return before == null || after.getRemainingTicks() != prevTicks || after.getAmplifier() != prevAmp;
+    }
+
+    private static void sendThrottledPassiveActionBar(
+            EntityPlayerMP player,
+            long now,
+            String translationKey,
+            Object... args) {
+        UUID uuid = player.getUniqueID();
+        Long last = LAST_PASSIVE_FEEDBACK_MS.get(uuid);
+        long lastMs = last != null ? last.longValue() : -1L;
+        if (!shouldEmitPassiveFeedback(lastMs, now)) {
+            return;
+        }
+        LAST_PASSIVE_FEEDBACK_MS.put(uuid, Long.valueOf(now));
+        sendActionBar(player, translationKey, args);
     }
 
     public static boolean isPotionInstantHealing(Potion potion, EntityPlayerMP player) {
@@ -304,6 +630,70 @@ public final class PotionInterceptionService {
 
         static DrinkCheckResult allowed(AllowanceEvaluation evaluation) {
             return new DrinkCheckResult(false, null, null, null, evaluation);
+        }
+    }
+
+    private static final class ScaledEffect {
+        final PotionEffect original;
+        final Potion potion;
+        final String id;
+        final int duration;
+        final EffectCandidate candidate;
+
+        private ScaledEffect(PotionEffect original, Potion potion, String id, int duration, EffectCandidate candidate) {
+            this.original = original;
+            this.potion = potion;
+            this.id = id;
+            this.duration = duration;
+            this.candidate = candidate;
+        }
+    }
+
+    public static final class GroupPulsePlan {
+        private final AllowanceEvaluation evaluation;
+        private final boolean anyEffectApplicable;
+        private final boolean healingBlocked;
+        private final List<String> admittedCountedIds;
+        private final List<String> rejectedCountedIds;
+        private final List<String> refreshedCountedIds;
+
+        private GroupPulsePlan(
+                AllowanceEvaluation evaluation,
+                boolean anyEffectApplicable,
+                boolean healingBlocked,
+                List<String> admittedCountedIds,
+                List<String> rejectedCountedIds,
+                List<String> refreshedCountedIds) {
+            this.evaluation = evaluation;
+            this.anyEffectApplicable = anyEffectApplicable;
+            this.healingBlocked = healingBlocked;
+            this.admittedCountedIds = Collections.unmodifiableList(admittedCountedIds);
+            this.rejectedCountedIds = Collections.unmodifiableList(rejectedCountedIds);
+            this.refreshedCountedIds = Collections.unmodifiableList(refreshedCountedIds);
+        }
+
+        public AllowanceEvaluation getEvaluation() {
+            return evaluation;
+        }
+
+        public boolean isAnyEffectApplicable() {
+            return anyEffectApplicable;
+        }
+
+        public boolean isHealingBlocked() {
+            return healingBlocked;
+        }
+
+        public List<String> getAdmittedCountedIds() {
+            return admittedCountedIds;
+        }
+
+        public List<String> getRejectedCountedIds() {
+            return rejectedCountedIds;
+        }
+
+        public List<String> getRefreshedCountedIds() {
+            return refreshedCountedIds;
         }
     }
 }

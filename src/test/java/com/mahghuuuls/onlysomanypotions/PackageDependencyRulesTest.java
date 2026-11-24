@@ -149,12 +149,19 @@ class PackageDependencyRulesTest {
             return;
         }
         String remainder = imported.substring(ROOT_PACKAGE.length() + 1);
-        int lastDot = remainder.lastIndexOf('.');
-        if (lastDot <= 0) {
-            return; // Root package symbol (e.g. Tags, OnlySoManyPotionsMod, CommonProxy)
+        String[] parts = remainder.split("\\.");
+        StringBuilder pkgBuilder = new StringBuilder();
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (!parts[i].isEmpty() && Character.isUpperCase(parts[i].charAt(0))) {
+                break; // Nested class segment
+            }
+            if (pkgBuilder.length() > 0) {
+                pkgBuilder.append('.');
+            }
+            pkgBuilder.append(parts[i]);
         }
-        String targetPkg = remainder.substring(0, lastDot);
-        if (targetPkg.equals(fromPkg)) {
+        String targetPkg = pkgBuilder.toString();
+        if (targetPkg.isEmpty() || targetPkg.equals(fromPkg)) {
             return;
         }
         Set<String> targets = graph.get(fromPkg);
