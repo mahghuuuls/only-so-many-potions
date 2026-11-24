@@ -9,18 +9,23 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Enforces package dependency directions and client/server sidedness boundaries across production sources.
+ * Enforces package dependency directions, MC/Forge isolation, acyclicity, and client/server sidedness boundaries.
  */
 class PackageDependencyRulesTest {
     private static final String ROOT_PACKAGE = "com.mahghuuuls.onlysomanypotions";
     private static final Pattern IMPORT_PATTERN = Pattern.compile("^\\s*import\\s+(?:static\\s+)?([a-zA-Z0-9_.*]+)\\s*;");
+    private static final Pattern FQN_CLIENT_PATTERN = Pattern.compile("\\bnet\\.minecraft(?:forge)?\\.client\\.");
 
     @Test
     void productionSourcesRespectPackageDependencyAndSidednessRules() throws IOException {
@@ -28,6 +33,8 @@ class PackageDependencyRulesTest {
         assertTrue(Files.isDirectory(sourceRoot), "Expected production source root at " + sourceRoot.toAbsolutePath());
 
         List<String> violations = new ArrayList<>();
+        Map<String, Set<String>> subPackageGraph = new HashMap<>();
+
         try (Stream<Path> paths = Files.walk(sourceRoot)) {
             List<Path> javaFiles = new ArrayList<>();
             paths.filter(path -> path.toString().endsWith(".java")).forEach(javaFiles::add);
@@ -35,20 +42,29 @@ class PackageDependencyRulesTest {
 
             for (Path file : javaFiles) {
                 Path relative = sourceRoot.relativize(file);
+                String relStr = relative.toString().replace('\\', '/');
                 String subPackage = extractSubPackage(relative);
+                boolean isClientPackage = subPackage.equals("client") || subPackage.startsWith("client.");
                 List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+
                 for (int i = 0; i < lines.size(); i++) {
-                    Matcher matcher = IMPORT_PATTERN.matcher(lines.get(i));
+                    String line = lines.get(i);
+                    if (!isClientPackage && FQN_CLIENT_PATTERN.matcher(line).find()) {
+                        violations.add(relStr + ":" + (i + 1) + " (" + subPackage + ") references client class directly");
+                    }
+                    Matcher matcher = IMPORT_PATTERN.matcher(line);
                     if (!matcher.find()) {
                         continue;
                     }
                     String imported = matcher.group(1);
-                    checkImport(relative.toString(), i + 1, subPackage, imported, violations);
+                    checkImport(relStr, i + 1, subPackage, imported, violations);
+                    recordSubPackageEdge(subPackage, imported, subPackageGraph);
                 }
             }
         }
 
-        assertTrue(violations.isEmpty(), "Forbidden package imports found:\n" + String.join("\n", violations));
+        checkForSubPackageCycles(subPackageGraph, violations);
+        assertTrue(violations.isEmpty(), "Architecture dependency violations found:\n" + String.join("\n", violations));
     }
 
     private static String extractSubPackage(Path relativeFile) {
@@ -68,6 +84,21 @@ class PackageDependencyRulesTest {
                     || imported.startsWith("net.minecraftforge.client.")
                     || imported.startsWith(ROOT_PACKAGE + ".client.")) {
                 violations.add(file + ":" + line + " (" + subPackage + ") must not import client class " + imported);
+            }
+        }
+
+        // Pure domain policy classes must remain completely independent of Minecraft/Forge and runtime layers.
+        if (subPackage.equals("policy") || subPackage.startsWith("policy.")) {
+            if (imported.startsWith("net.minecraft.") || imported.startsWith("net.minecraftforge.")) {
+                violations.add(file + ":" + line + " (policy) must not import Minecraft/Forge class " + imported);
+            }
+        }
+
+        // Non-codec state classes must remain independent of Minecraft/Forge; only RestrictionNbtCodec bridges NBT.
+        if ((subPackage.equals("state") || subPackage.startsWith("state."))
+                && !file.endsWith("/RestrictionNbtCodec.java")) {
+            if (imported.startsWith("net.minecraft.") || imported.startsWith("net.minecraftforge.")) {
+                violations.add(file + ":" + line + " (state) non-codec class must not import Minecraft/Forge class " + imported);
             }
         }
 
@@ -91,8 +122,8 @@ class PackageDependencyRulesTest {
         // Pure HUD layout math must not depend on Minecraft client rendering, LWJGL, server, mixin, or network layers.
         if (subPackage.equals("client.layout") || subPackage.startsWith("client.layout.")) {
             List<String> forbidden = Arrays.asList(
-                    "net.minecraft.client.",
-                    "net.minecraftforge.client.",
+                    "net.minecraft.",
+                    "net.minecraftforge.",
                     "org.lwjgl.",
                     ROOT_PACKAGE + ".server.",
                     ROOT_PACKAGE + ".mixin.",
@@ -111,5 +142,61 @@ class PackageDependencyRulesTest {
                 violations.add(file + ":" + line + " (" + subPackage + ") must not import " + imported);
             }
         }
+    }
+
+    private static void recordSubPackageEdge(String fromPkg, String imported, Map<String, Set<String>> graph) {
+        if (fromPkg.isEmpty() || !imported.startsWith(ROOT_PACKAGE + ".")) {
+            return;
+        }
+        String remainder = imported.substring(ROOT_PACKAGE.length() + 1);
+        int lastDot = remainder.lastIndexOf('.');
+        if (lastDot <= 0) {
+            return; // Root package symbol (e.g. Tags, OnlySoManyPotionsMod, CommonProxy)
+        }
+        String targetPkg = remainder.substring(0, lastDot);
+        if (targetPkg.equals(fromPkg)) {
+            return;
+        }
+        Set<String> targets = graph.get(fromPkg);
+        if (targets == null) {
+            targets = new HashSet<>();
+            graph.put(fromPkg, targets);
+        }
+        targets.add(targetPkg);
+    }
+
+    private static void checkForSubPackageCycles(Map<String, Set<String>> graph, List<String> violations) {
+        Set<String> visited = new HashSet<>();
+        Set<String> visiting = new HashSet<>();
+        for (String pkg : graph.keySet()) {
+            dfsCycle(pkg, graph, visited, visiting, new ArrayList<String>(), violations);
+        }
+    }
+
+    private static void dfsCycle(
+            String node,
+            Map<String, Set<String>> graph,
+            Set<String> visited,
+            Set<String> visiting,
+            List<String> stack,
+            List<String> violations) {
+        if (visiting.contains(node)) {
+            violations.add("Circular sub-package dependency detected: " + String.join(" -> ", stack) + " -> " + node);
+            return;
+        }
+        if (visited.contains(node)) {
+            return;
+        }
+        visiting.add(node);
+        stack.add(node);
+        Set<String> neighbors = graph.get(node);
+        if (neighbors != null) {
+            for (String next : neighbors) {
+                dfsCycle(next, graph, visited, visiting, stack, violations);
+            }
+        }
+        stack.remove(stack.size() - 1);
+        visiting.remove(node);
+        visited.add(node);
     }
 }

@@ -1,0 +1,9 @@
+osmp.actionbar.blocked.cap=Potion limit reached (%s/%s active potion slots)
+osmp.actionbar.blocked.drinking=Drinking cooldown active (%ss remaining)
+osmp.actionbar.blocked.healing=Healing cooldown active (%ss remaining)
+osmp.actionbar.blocked.mana=Mana cooldown active (%ss remaining)
+osmp.hud.slots=%s/%s
+osmp.hud.cooldown.drinking=Drink
+osmp.hud.cooldown.healing=Heal
+osmp.hud.cooldown.mana=Mana
+osmp.hud.preview.banner=HUD Preview Active
