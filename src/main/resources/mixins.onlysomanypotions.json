@@ -1,0 +1,14 @@
+{
+  "package": "com.mahghuuuls.onlysomanypotions.mixin",
+  "required": true,
+  "refmap": "mixins.onlysomanypotions.refmap.json",
+  "target": "@env(DEFAULT)",
+  "minVersion": "0.8.5",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [],
+  "server": [],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
