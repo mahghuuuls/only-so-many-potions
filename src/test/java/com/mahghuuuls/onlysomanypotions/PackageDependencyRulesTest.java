@@ -26,6 +26,7 @@ class PackageDependencyRulesTest {
     private static final String ROOT_PACKAGE = "com.mahghuuuls.onlysomanypotions";
     private static final Pattern IMPORT_PATTERN = Pattern.compile("^\\s*import\\s+(?:static\\s+)?([a-zA-Z0-9_.*]+)\\s*;");
     private static final Pattern FQN_CLIENT_PATTERN = Pattern.compile("\\bnet\\.minecraft(?:forge)?\\.client\\.");
+    private static final Pattern FQN_LAYOUT_FORBIDDEN_PATTERN = Pattern.compile("\\b(?:net\\.minecraft(?:forge)?|org\\.lwjgl)\\.");
     private static final Pattern OPTIONAL_MOD_PATTERN = Pattern.compile("\\b(?:electroblob|com\\.mahghuuuls\\.jawms)\\.");
 
     @Test
@@ -52,6 +53,10 @@ class PackageDependencyRulesTest {
                     String line = lines.get(i);
                     if (!isClientPackage && FQN_CLIENT_PATTERN.matcher(line).find()) {
                         violations.add(relStr + ":" + (i + 1) + " (" + subPackage + ") references client class directly");
+                    }
+                    if ((subPackage.equals("client.layout") || subPackage.startsWith("client.layout."))
+                            && FQN_LAYOUT_FORBIDDEN_PATTERN.matcher(line).find()) {
+                        violations.add(relStr + ":" + (i + 1) + " (" + subPackage + ") references forbidden MC/Forge/LWJGL class directly");
                     }
                     if (OPTIONAL_MOD_PATTERN.matcher(line).find()) {
                         violations.add(relStr + ":" + (i + 1) + " (" + subPackage + ") must not reference optional mod classes");
