@@ -91,6 +91,16 @@ public class HudOverlayRenderer extends Gui {
     }
 
     /**
+     * Renders both panels using synthetic sample entries without reading or mutating live restriction state.
+     */
+    public void renderPreview(Minecraft mc, ClientHudSettings draftSettings, ScaledResolution resolution) {
+        if (resolution == null) {
+            return;
+        }
+        renderPanels(mc, draftSettings, SamplePreviewState.get(), resolution.getScaledWidth(), resolution.getScaledHeight());
+    }
+
+    /**
      * Renders both panels for any immutable HudRenderData snapshot (live or sample preview).
      */
     public void renderPanels(

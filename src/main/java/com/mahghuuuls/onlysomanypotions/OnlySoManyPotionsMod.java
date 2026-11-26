@@ -20,7 +20,8 @@ import org.apache.logging.log4j.Logger;
         modid = Tags.MOD_ID,
         name = Tags.MOD_NAME,
         version = Tags.VERSION,
-        dependencies = OnlySoManyPotionsMod.DEPENDENCIES
+        dependencies = OnlySoManyPotionsMod.DEPENDENCIES,
+        guiFactory = "com.mahghuuuls.onlysomanypotions.client.ModGuiFactory"
 )
 public class OnlySoManyPotionsMod {
     // Shipping minimums use inclusive unbounded ranges; MixinBooter 12.1 matches the target Cleanroom runtime.
