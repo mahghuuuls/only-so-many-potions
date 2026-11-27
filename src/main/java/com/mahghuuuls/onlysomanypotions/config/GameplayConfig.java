@@ -77,10 +77,10 @@ public final class GameplayConfig {
         int drinkingCooldownSeconds = readClampedInt(
                 CAT_COOLDOWNS,
                 "drinkingCooldownSeconds",
-                GameplaySettings.DEFAULT_COOLDOWN_SECONDS,
+                GameplaySettings.DEFAULT_DRINKING_COOLDOWN_SECONDS,
                 0,
                 GameplaySettings.MAX_COOLDOWN_SECONDS,
-                "Cooldown in seconds after drinking a supported potion (0 disables, max 3600)."
+                "Cooldown in seconds after drinking a supported potion (0 disables by default, max 3600)."
         );
         int healingCooldownSeconds = readClampedInt(
                 CAT_COOLDOWNS,

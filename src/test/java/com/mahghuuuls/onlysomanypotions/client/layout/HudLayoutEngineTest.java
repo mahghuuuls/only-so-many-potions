@@ -292,6 +292,42 @@ class HudLayoutEngineTest {
         assertEquals(0, minLayout.getEntries().get(1).getCellBounds().getX() - minLayout.getEntries().get(0).getCellBounds().getRight());
     }
 
+    @Test
+    void computesCompactCounterPillWithIconOnRightAndClamping() {
+        PanelStyle style = PanelStyle.defaultEffectPanel();
+        HudLayoutEngine.CompactPanelLayout layout = HudLayoutEngine.computeCompactCounter(style, true, 18, 640, 360);
+        assertTrue(layout.isVisible());
+        assertTrue(layout.getIconBounds().getX() > layout.getTextBounds().getRight() - 1,
+                "Compact mode must place the potion icon to the right of the counter text");
+        assertFalse(layout.getTextBounds().intersects(layout.getIconBounds()));
+        assertTrue(layout.getPanelBounds().getX() >= 0 && layout.getPanelBounds().getRight() <= 640);
+        assertTrue(layout.getPanelBounds().getY() >= 0 && layout.getPanelBounds().getBottom() <= 360);
+
+        // Extreme offset clamps compact pill inside a 320x240 viewport.
+        PanelStyle farOut = styleWith(
+                HudAnchor.BOTTOM_RIGHT, 4096, 4096, 1.5F, 16, 1.0F, 4,
+                HudLayoutOrientation.HORIZONTAL, HudGrowthDirection.RIGHT, true
+        );
+        HudLayoutEngine.CompactPanelLayout clamped = HudLayoutEngine.computeCompactCounter(farOut, true, 18, 320, 240);
+        assertTrue(clamped.isVisible());
+        assertTrue(clamped.getPanelBounds().getX() >= 0 && clamped.getPanelBounds().getRight() <= 320);
+        assertTrue(clamped.getPanelBounds().getY() >= 0 && clamped.getPanelBounds().getBottom() <= 240);
+
+        // Disabled style hides compact pill.
+        PanelStyle disabled = new PanelStyle(
+                false, true, true, HudAnchor.BOTTOM_LEFT, 8, -48,
+                1.0F, 16, 1.0F, 4, HudLayoutOrientation.HORIZONTAL, HudGrowthDirection.RIGHT,
+                0.5F, "#FFFFFF", "#FFFFFF"
+        );
+        assertFalse(HudLayoutEngine.computeCompactCounter(disabled, true, 18, 640, 360).isVisible());
+
+        // EffectDisplayMode resolution rules.
+        assertEquals(EffectDisplayMode.COMPACT, EffectDisplayMode.AUTO.resolve(true));
+        assertEquals(EffectDisplayMode.FULL, EffectDisplayMode.AUTO.resolve(false));
+        assertEquals(EffectDisplayMode.FULL, EffectDisplayMode.FULL.resolve(true));
+        assertEquals(EffectDisplayMode.COMPACT, EffectDisplayMode.COMPACT.resolve(false));
+    }
+
     private static void assertNoOverlapAndContained(HudLayoutEngine.PanelLayout layout) {
         HudLayoutEngine.HudRect panel = layout.getPanelBounds();
         List<HudLayoutEngine.EntryLayout> entries = layout.getEntries();

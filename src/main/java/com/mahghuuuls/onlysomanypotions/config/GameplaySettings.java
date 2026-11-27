@@ -15,6 +15,7 @@ public final class GameplaySettings {
     public static final int DEFAULT_MAX_COUNTED_EFFECTS = 2;
     public static final int MIN_COUNTED_EFFECTS = 1;
     public static final int MAX_COUNTED_EFFECTS = 64;
+    public static final int DEFAULT_DRINKING_COOLDOWN_SECONDS = 0;
     public static final int DEFAULT_COOLDOWN_SECONDS = 30;
     public static final int MAX_COOLDOWN_SECONDS = 3600;
     public static final String[] DEFAULT_MANA_CONSUMABLES = new String[] {
@@ -76,7 +77,7 @@ public final class GameplaySettings {
         return new GameplaySettings(
                 true,
                 DEFAULT_MAX_COUNTED_EFFECTS,
-                DEFAULT_COOLDOWN_SECONDS,
+                DEFAULT_DRINKING_COOLDOWN_SECONDS,
                 DEFAULT_COOLDOWN_SECONDS,
                 DEFAULT_COOLDOWN_SECONDS,
                 Collections.<String>emptySet(),

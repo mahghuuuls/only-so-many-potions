@@ -1,6 +1,7 @@
 package com.mahghuuuls.onlysomanypotions.client;
 
 import com.mahghuuuls.onlysomanypotions.client.layout.ClientHudSettings;
+import com.mahghuuuls.onlysomanypotions.client.layout.EffectDisplayMode;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudAnchor;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudConfigDraft;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudGrowthDirection;
@@ -43,6 +44,7 @@ public class HudConfigScreen extends GuiScreen {
 
     private static final int BTN_HUD_ENABLED = 200;
     private static final int BTN_KEEP_ON_SCREEN = 201;
+    private static final int BTN_ITEM_COOLDOWN_OVERLAY = 202;
 
     private static final int BTN_PANEL_ENABLED = 210;
     private static final int BTN_PANEL_TIMERS = 211;
@@ -50,6 +52,7 @@ public class HudConfigScreen extends GuiScreen {
     private static final int BTN_PANEL_ANCHOR = 213;
     private static final int BTN_PANEL_LAYOUT = 214;
     private static final int BTN_PANEL_GROWTH = 215;
+    private static final int BTN_EFFECT_DISPLAY_MODE = 216;
 
     private static final int BTN_PREVIEW = 300;
     private static final int BTN_RESET = 301;
@@ -147,9 +150,11 @@ public class HudConfigScreen extends GuiScreen {
 
     private GuiButton hudEnabledButton;
     private GuiButton keepOnScreenButton;
+    private GuiButton itemCooldownOverlayButton;
 
     private GuiButton panelEnabledButton;
     private GuiButton panelTimersButton;
+    private GuiButton effectDisplayModeButton;
     private GuiButton panelSlotCounterButton;
     private GuiButton panelAnchorButton;
     private GuiButton panelLayoutButton;
@@ -210,8 +215,10 @@ public class HudConfigScreen extends GuiScreen {
 
         this.hudEnabledButton = null;
         this.keepOnScreenButton = null;
+        this.itemCooldownOverlayButton = null;
         this.panelEnabledButton = null;
         this.panelTimersButton = null;
+        this.effectDisplayModeButton = null;
         this.panelSlotCounterButton = null;
         this.panelAnchorButton = null;
         this.panelLayoutButton = null;
@@ -245,7 +252,7 @@ public class HudConfigScreen extends GuiScreen {
         this.hudEnabledButton = new GuiButton(
                 BTN_HUD_ENABLED,
                 btnX,
-                this.panelTop + 34,
+                this.panelTop + 20,
                 btnW,
                 20,
                 "Custom HUD: " + onOff(draft.hudEnabled)
@@ -253,13 +260,22 @@ public class HudConfigScreen extends GuiScreen {
         this.keepOnScreenButton = new GuiButton(
                 BTN_KEEP_ON_SCREEN,
                 btnX,
-                this.panelTop + 62,
+                this.panelTop + 48,
                 btnW,
                 20,
                 "Keep Panels On Screen: " + onOff(draft.keepPanelsOnScreen)
         );
+        this.itemCooldownOverlayButton = new GuiButton(
+                BTN_ITEM_COOLDOWN_OVERLAY,
+                btnX,
+                this.panelTop + 76,
+                btnW,
+                20,
+                "Item Cooldown Overlay: " + onOff(draft.itemCooldownOverlayEnabled)
+        );
         this.buttonList.add(this.hudEnabledButton);
         this.buttonList.add(this.keepOnScreenButton);
+        this.buttonList.add(this.itemCooldownOverlayButton);
     }
 
     private void buildPanelWidgets(boolean isEffectPanel) {
@@ -277,10 +293,26 @@ public class HudConfigScreen extends GuiScreen {
         int row5 = this.panelTop + 106;
         int row6 = this.panelTop + 126;
 
-        this.panelEnabledButton = new GuiButton(BTN_PANEL_ENABLED, colL, row0, colW, 16, "Panel: " + onOff(panel.enabled));
-        this.panelTimersButton = new GuiButton(BTN_PANEL_TIMERS, colR, row0, colW, 16, "Timers: " + onOff(panel.showTimers));
-        this.buttonList.add(this.panelEnabledButton);
-        this.buttonList.add(this.panelTimersButton);
+        if (isEffectPanel) {
+            this.panelEnabledButton = new GuiButton(BTN_PANEL_ENABLED, colL, row0, 90, 16, "Panel: " + onOff(panel.enabled));
+            this.panelTimersButton = new GuiButton(BTN_PANEL_TIMERS, this.panelLeft + 102, row0, 90, 16, "Timers: " + onOff(panel.showTimers));
+            this.effectDisplayModeButton = new GuiButton(
+                    BTN_EFFECT_DISPLAY_MODE,
+                    this.panelLeft + 196,
+                    row0,
+                    92,
+                    16,
+                    "Mode: " + formatDisplayMode(draft.effectDisplayMode)
+            );
+            this.buttonList.add(this.panelEnabledButton);
+            this.buttonList.add(this.panelTimersButton);
+            this.buttonList.add(this.effectDisplayModeButton);
+        } else {
+            this.panelEnabledButton = new GuiButton(BTN_PANEL_ENABLED, colL, row0, colW, 16, "Panel: " + onOff(panel.enabled));
+            this.panelTimersButton = new GuiButton(BTN_PANEL_TIMERS, colR, row0, colW, 16, "Timers: " + onOff(panel.showTimers));
+            this.buttonList.add(this.panelEnabledButton);
+            this.buttonList.add(this.panelTimersButton);
+        }
 
         if (isEffectPanel) {
             this.panelSlotCounterButton = new GuiButton(
@@ -407,6 +439,10 @@ public class HudConfigScreen extends GuiScreen {
 
     private boolean isTimerColorActive() {
         if (activeTab == Tab.EFFECT) {
+            EffectDisplayMode resolved = draft.effectDisplayMode.resolve(HudOverlayRenderer.getInstance().isStatusworksLoaded());
+            if (resolved == EffectDisplayMode.COMPACT) {
+                return true;
+            }
             return draft.effect.showTimers || draft.effect.showSlotCounter;
         }
         if (activeTab == Tab.COOLDOWN) {
@@ -477,6 +513,18 @@ public class HudConfigScreen extends GuiScreen {
                 draft.keepPanelsOnScreen = !draft.keepPanelsOnScreen;
                 confirmationMessage = null;
                 keepOnScreenButton.displayString = "Keep Panels On Screen: " + onOff(draft.keepPanelsOnScreen);
+                revalidate();
+                break;
+            case BTN_ITEM_COOLDOWN_OVERLAY:
+                draft.itemCooldownOverlayEnabled = !draft.itemCooldownOverlayEnabled;
+                confirmationMessage = null;
+                itemCooldownOverlayButton.displayString = "Item Cooldown Overlay: " + onOff(draft.itemCooldownOverlayEnabled);
+                revalidate();
+                break;
+            case BTN_EFFECT_DISPLAY_MODE:
+                draft.effectDisplayMode = draft.effectDisplayMode.next();
+                confirmationMessage = null;
+                effectDisplayModeButton.displayString = "Mode: " + formatDisplayMode(draft.effectDisplayMode);
                 revalidate();
                 break;
             case BTN_PANEL_ENABLED: {
@@ -618,7 +666,7 @@ public class HudConfigScreen extends GuiScreen {
                     this.fontRenderer,
                     "Client-only display settings (server rules unchanged)",
                     this.width / 2,
-                    this.panelTop + 100,
+                    this.panelTop + 114,
                     0xB8C0CC
             );
         } else if (activeTab == Tab.COOLDOWN) {
@@ -727,7 +775,7 @@ public class HudConfigScreen extends GuiScreen {
 
     private List<String> findTooltip(int mouseX, int mouseY) {
         if (isOver(tabGeneralButton, mouseX, mouseY)) {
-            return Arrays.asList("\u00a76General HUD Settings", "\u00a77Master visibility and on-screen clamping.");
+            return Arrays.asList("\u00a76General HUD Settings", "\u00a77Master visibility, clamping, and item cooldown overlay.");
         }
         if (isOver(tabEffectButton, mouseX, mouseY)) {
             return Arrays.asList("\u00a76Effect Panel Settings", "\u00a77Position, scale, wrapping, opacity, and timer color.");
@@ -749,6 +797,22 @@ public class HudConfigScreen extends GuiScreen {
                     "\u00a77across resolution and GUI-scale changes."
             );
         }
+        if (isOver(itemCooldownOverlayButton, mouseX, mouseY)) {
+            return Arrays.asList(
+                    "\u00a76Item Cooldown Overlay",
+                    "\u00a77Draws a vanilla-style cooldown sweep directly",
+                    "\u00a77on affected potions and mana items in slots."
+            );
+        }
+        if (isOver(effectDisplayModeButton, mouseX, mouseY)) {
+            boolean swLoaded = HudOverlayRenderer.getInstance().isStatusworksLoaded();
+            String autoTarget = swLoaded ? "Compact (Statusworks detected)" : "Full (standalone)";
+            return Arrays.asList(
+                    "\u00a76Effect Display Mode (" + formatDisplayMode(draft.effectDisplayMode) + ")",
+                    "\u00a77Auto: " + autoTarget,
+                    "\u00a77Full: icons + timers | Compact: count + bottle icon."
+            );
+        }
         if (isOver(panelEnabledButton, mouseX, mouseY)) {
             return Arrays.asList(
                     "\u00a76Panel Visibility",
@@ -757,10 +821,12 @@ public class HudConfigScreen extends GuiScreen {
             );
         }
         if (isOver(panelTimersButton, mouseX, mouseY)) {
-            return Arrays.asList("\u00a76Duration Timers", "\u00a77Shows or hides countdown numbers under icons.");
+            return activeTab == Tab.EFFECT
+                    ? Arrays.asList("\u00a76Duration Timers", "\u00a77Shows or hides countdown numbers under icons.", "\u00a78Applies in Full mode (Compact shows count + bottle only).")
+                    : Arrays.asList("\u00a76Duration Timers", "\u00a77Shows or hides countdown numbers under icons.");
         }
         if (isOver(panelSlotCounterButton, mouseX, mouseY)) {
-            return Arrays.asList("\u00a76Potion Slots Counter", "\u00a77Shows active/max potion slots (e.g. 2/3) on this panel.");
+            return Arrays.asList("\u00a76Potion Slots Counter", "\u00a77Shows active/max potion slots (e.g. 2/3) in Full mode.", "\u00a78Compact mode always shows the slot counter pill.");
         }
         if (isOver(panelAnchorButton, mouseX, mouseY)) {
             HudConfigDraft.PanelDraft p = currentPanelDraft();
@@ -768,11 +834,15 @@ public class HudConfigScreen extends GuiScreen {
         }
         if (isOver(panelLayoutButton, mouseX, mouseY)) {
             HudConfigDraft.PanelDraft p = currentPanelDraft();
-            return Arrays.asList("\u00a76Layout Axis (" + formatLayout(p.layout) + ")", "\u00a77Switches Horizontal vs Vertical icon arrangement.");
+            return activeTab == Tab.EFFECT
+                    ? Arrays.asList("\u00a76Layout Axis (" + formatLayout(p.layout) + ")", "\u00a77Switches Horizontal vs Vertical icon arrangement.", "\u00a78Applies in Full mode.")
+                    : Arrays.asList("\u00a76Layout Axis (" + formatLayout(p.layout) + ")", "\u00a77Switches Horizontal vs Vertical icon arrangement.");
         }
         if (isOver(panelGrowthButton, mouseX, mouseY)) {
             HudConfigDraft.PanelDraft p = currentPanelDraft();
-            return Arrays.asList("\u00a76Expand Direction (" + formatGrowth(p.growthDirection) + ")", "\u00a77Direction new icons are added along the layout axis.");
+            return activeTab == Tab.EFFECT
+                    ? Arrays.asList("\u00a76Expand Direction (" + formatGrowth(p.growthDirection) + ")", "\u00a77Direction new icons are added along the layout axis.", "\u00a78Applies in Full mode.")
+                    : Arrays.asList("\u00a76Expand Direction (" + formatGrowth(p.growthDirection) + ")", "\u00a77Direction new icons are added along the layout axis.");
         }
         if (isOver(previewButton, mouseX, mouseY)) {
             return previewEnabled
@@ -874,6 +944,21 @@ public class HudConfigScreen extends GuiScreen {
 
     private static String formatLayout(HudLayoutOrientation layout) {
         return layout == HudLayoutOrientation.VERTICAL ? "Vertical" : "Horizontal";
+    }
+
+    private static String formatDisplayMode(EffectDisplayMode mode) {
+        if (mode == null) {
+            return "Auto";
+        }
+        switch (mode) {
+            case FULL:
+                return "Full";
+            case COMPACT:
+                return "Compact";
+            case AUTO:
+            default:
+                return "Auto";
+        }
     }
 
     private static String formatGrowth(HudGrowthDirection direction) {

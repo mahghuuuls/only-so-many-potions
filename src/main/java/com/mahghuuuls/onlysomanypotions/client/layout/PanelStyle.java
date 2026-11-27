@@ -95,7 +95,7 @@ public final class PanelStyle {
 
     public static PanelStyle defaultCooldownPanel() {
         return new PanelStyle(
-                true,
+                false,
                 true,
                 false,
                 HudAnchor.BOTTOM_RIGHT,

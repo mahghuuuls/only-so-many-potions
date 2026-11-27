@@ -12,7 +12,9 @@
     "CooldownTrackerServerMixin"
   ],
   "server": [],
-  "client": [],
+  "client": [
+    "client.RenderItemMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

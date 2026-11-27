@@ -27,6 +27,14 @@ public final class CooldownState {
         return remaining;
     }
 
+    public long getOriginalDurationMs(CooldownType type, long nowEpochMs) {
+        if (getRemainingMs(type, nowEpochMs) <= 0L) {
+            return 0L;
+        }
+        CooldownEntry entry = entries.get(type);
+        return entry != null ? entry.getOriginalDurationMs() : 0L;
+    }
+
     /**
      * Starts a cooldown when durationSeconds > 0. Returns true if state changed.
      */

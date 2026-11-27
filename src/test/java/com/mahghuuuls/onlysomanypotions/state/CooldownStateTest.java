@@ -70,4 +70,17 @@ class CooldownStateTest {
         assertFalse(state.isActive(CooldownType.HEALING, t0));
         assertFalse(state.isActive(CooldownType.MANA, t0));
     }
+
+    @Test
+    void getOriginalDurationMsReturnsDurationWhileActiveAndZeroWhenMissingOrExpired() {
+        CooldownState state = new CooldownState();
+        long t0 = 1_700_000_000_000L;
+
+        assertEquals(0L, state.getOriginalDurationMs(CooldownType.DRINKING, t0));
+
+        state.startCooldown(CooldownType.DRINKING, 45, t0);
+        assertEquals(45_000L, state.getOriginalDurationMs(CooldownType.DRINKING, t0));
+        assertEquals(45_000L, state.getOriginalDurationMs(CooldownType.DRINKING, t0 + 20_000L));
+        assertEquals(0L, state.getOriginalDurationMs(CooldownType.DRINKING, t0 + 45_000L));
+    }
 }

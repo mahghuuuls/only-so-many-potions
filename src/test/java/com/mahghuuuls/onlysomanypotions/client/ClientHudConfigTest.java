@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mahghuuuls.onlysomanypotions.OnlySoManyPotionsMod;
 import com.mahghuuuls.onlysomanypotions.client.layout.ClientHudSettings;
+import com.mahghuuuls.onlysomanypotions.client.layout.EffectDisplayMode;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudAnchor;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudGrowthDirection;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudLayoutOrientation;
@@ -86,8 +87,10 @@ class ClientHudConfigTest {
                 "general {",
                 "    B:hudEnabled=notabool",
                 "    B:keepPanelsOnScreen=true",
+                "    B:itemCooldownOverlayEnabled=notabool2",
                 "}",
                 "effect {",
+                "    S:displayMode=INVALID_MODE",
                 "    S:anchor=BOGUS_ANCHOR",
                 "    I:offsetX=abc",
                 "    I:offsetY=-99999",
@@ -115,6 +118,8 @@ class ClientHudConfigTest {
 
         // Verify real Forge Configuration did NOT silently swallow malformed int/double/boolean entries before warning.
         assertTrue(containsWarning("general.hudEnabled", "notabool"), "Expected boolean warning; got " + capturedWarnings);
+        assertTrue(containsWarning("general.itemCooldownOverlayEnabled", "notabool2"), "Expected overlay toggle warning; got " + capturedWarnings);
+        assertTrue(containsWarning("effect.displayMode", "INVALID_MODE"), "Expected displayMode warning; got " + capturedWarnings);
         assertTrue(containsWarning("effect.anchor", "BOGUS_ANCHOR"), "Expected anchor warning; got " + capturedWarnings);
         assertTrue(containsWarning("effect.offsetX", "abc"), "Expected non-numeric int warning; got " + capturedWarnings);
         assertTrue(containsWarning("effect.offsetY", "-99999"), "Expected clamped int warning; got " + capturedWarnings);
@@ -170,7 +175,14 @@ class ClientHudConfigTest {
                 1.25F, 24, 0.75F, 6, HudLayoutOrientation.VERTICAL, HudGrowthDirection.UP,
                 0.25F, "#FF5500", "#FFD166"
         );
-        ClientHudSettings custom = new ClientHudSettings(false, false, customEffect, customCooldown);
+        ClientHudSettings custom = new ClientHudSettings(
+                false,
+                false,
+                false,
+                EffectDisplayMode.COMPACT,
+                customEffect,
+                customCooldown
+        );
 
         ClientHudConfig.save(custom);
         assertEquals(custom, ClientHudConfig.get());

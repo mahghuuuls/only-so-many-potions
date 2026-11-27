@@ -46,7 +46,10 @@ class PackageDependencyRulesTest {
                 Path relative = sourceRoot.relativize(file);
                 String relStr = relative.toString().replace('\\', '/');
                 String subPackage = extractSubPackage(relative);
-                boolean isClientPackage = subPackage.equals("client") || subPackage.startsWith("client.");
+                boolean isClientPackage = subPackage.equals("client")
+                        || subPackage.startsWith("client.")
+                        || subPackage.equals("mixin.client")
+                        || subPackage.startsWith("mixin.client.");
                 List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
 
                 for (int i = 0; i < lines.size(); i++) {
@@ -73,7 +76,39 @@ class PackageDependencyRulesTest {
         }
 
         checkForSubPackageCycles(subPackageGraph, violations);
+        verifyClientOnlyMixinRegistration(sourceRoot, violations);
         assertTrue(violations.isEmpty(), "Architecture dependency violations found:\n" + String.join("\n", violations));
+    }
+
+    private static void verifyClientOnlyMixinRegistration(Path sourceRoot, List<String> violations) throws IOException {
+        Path mixinConfig = Paths.get("src", "main", "resources", "mixins.onlysomanypotions.json");
+        assertTrue(Files.isRegularFile(mixinConfig), "Expected mixins.onlysomanypotions.json");
+        String json = new String(Files.readAllBytes(mixinConfig), StandardCharsets.UTF_8);
+        String commonSection = extractJsonArray(json, "mixins");
+        String serverSection = extractJsonArray(json, "server");
+        String clientSection = extractJsonArray(json, "client");
+
+        Path clientMixinDir = sourceRoot.resolve("mixin").resolve("client");
+        if (!Files.isDirectory(clientMixinDir)) {
+            return;
+        }
+        try (Stream<Path> paths = Files.walk(clientMixinDir)) {
+            paths.filter(p -> p.toString().endsWith(".java")).forEach(p -> {
+                String simple = p.getFileName().toString().replace(".java", "");
+                String entry = "\"client." + simple + "\"";
+                if (commonSection.contains(entry) || serverSection.contains(entry)) {
+                    violations.add("Client-only mixin " + entry + " must never be listed in common mixins or server sections");
+                }
+                if (!clientSection.contains(entry)) {
+                    violations.add("Client-only mixin " + entry + " must be registered in client section of mixins.onlysomanypotions.json");
+                }
+            });
+        }
+    }
+
+    private static String extractJsonArray(String json, String key) {
+        Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*\\[(.*?)\\]", Pattern.DOTALL).matcher(json);
+        return m.find() ? m.group(1) : "";
     }
 
     private static String extractSubPackage(Path relativeFile) {
@@ -86,9 +121,10 @@ class PackageDependencyRulesTest {
 
     private static void checkImport(String file, int line, String subPackage, String imported, List<String> violations) {
         boolean isClientPackage = subPackage.equals("client") || subPackage.startsWith("client.");
+        boolean isClientMixinPackage = subPackage.equals("mixin.client") || subPackage.startsWith("mixin.client.");
 
-        // Common, server, bootstrap, config, diagnostic, network, command, and mixin packages must never import client classes.
-        if (!isClientPackage) {
+        // Common, server, bootstrap, config, diagnostic, network, command, and common mixin packages must never import client classes.
+        if (!isClientPackage && !isClientMixinPackage) {
             if (imported.startsWith("net.minecraft.client.")
                     || imported.startsWith("net.minecraftforge.client.")
                     || imported.startsWith(ROOT_PACKAGE + ".client.")) {

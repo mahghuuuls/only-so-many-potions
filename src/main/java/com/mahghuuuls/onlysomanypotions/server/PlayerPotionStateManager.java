@@ -162,20 +162,45 @@ public final class PlayerPotionStateManager {
         syncToClient(player, state, nowEpochMs, false);
     }
 
-    public static void syncToClient(EntityPlayerMP player, PlayerRestrictionState state, long nowEpochMs, boolean resetActiveHand) {
-        GameplaySettings settings = GameplayConfig.get();
+    public static SyncSnapshot buildSyncSnapshot(
+            PlayerRestrictionState state,
+            GameplaySettings settings,
+            long nowEpochMs) {
         List<SyncSnapshot.ContributionView> views = new ArrayList<>();
         for (PotionContribution contribution : state.getAllowanceState().getContributionsList()) {
             views.add(new SyncSnapshot.ContributionView(contribution.getEffectId(), contribution.getRemainingTicks()));
         }
-        SyncSnapshot snapshot = new SyncSnapshot(
+        boolean drinkEnabled = settings.getDrinkingCooldownSeconds() > 0;
+        boolean healEnabled = settings.getHealingCooldownSeconds() > 0;
+        boolean manaEnabled = settings.isWizardryManaIntegration() && settings.getManaCooldownSeconds() > 0;
+
+        long drinkRem = drinkEnabled ? state.getCooldownState().getRemainingMs(CooldownType.DRINKING, nowEpochMs) : 0L;
+        long healRem = healEnabled ? state.getCooldownState().getRemainingMs(CooldownType.HEALING, nowEpochMs) : 0L;
+        long manaRem = manaEnabled ? state.getCooldownState().getRemainingMs(CooldownType.MANA, nowEpochMs) : 0L;
+        long drinkDur = drinkRem > 0L ? state.getCooldownState().getOriginalDurationMs(CooldownType.DRINKING, nowEpochMs) : 0L;
+        long healDur = healRem > 0L ? state.getCooldownState().getOriginalDurationMs(CooldownType.HEALING, nowEpochMs) : 0L;
+        long manaDur = manaRem > 0L ? state.getCooldownState().getOriginalDurationMs(CooldownType.MANA, nowEpochMs) : 0L;
+
+        return new SyncSnapshot(
                 settings.isEffectCapEnabled(),
                 settings.getMaxCountedEffects(),
                 views,
-                state.getCooldownState().getRemainingMs(CooldownType.DRINKING, nowEpochMs),
-                state.getCooldownState().getRemainingMs(CooldownType.HEALING, nowEpochMs),
-                state.getCooldownState().getRemainingMs(CooldownType.MANA, nowEpochMs)
+                drinkRem,
+                healRem,
+                manaRem,
+                drinkDur,
+                healDur,
+                manaDur,
+                settings.getRawIncludedEffects(),
+                settings.getRawExcludedEffects(),
+                manaEnabled
+                        ? settings.getSupportedManaConsumables()
+                        : java.util.Collections.<String>emptySet()
         );
+    }
+
+    public static void syncToClient(EntityPlayerMP player, PlayerRestrictionState state, long nowEpochMs, boolean resetActiveHand) {
+        SyncSnapshot snapshot = buildSyncSnapshot(state, GameplayConfig.get(), nowEpochMs);
         NetworkHandler.sendSync(player, snapshot, resetActiveHand);
     }
 

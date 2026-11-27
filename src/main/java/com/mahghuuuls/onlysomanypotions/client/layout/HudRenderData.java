@@ -3,7 +3,6 @@ package com.mahghuuuls.onlysomanypotions.client.layout;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Immutable data snapshot consumed by the HUD renderer for either live state or sample preview.
@@ -122,12 +121,10 @@ public final class HudRenderData {
 
     public static String formatTicks(int ticks) {
         if (ticks <= 0) {
-            return "0:00";
+            return "0s";
         }
-        int totalSeconds = (ticks + 19) / 20;
-        int minutes = totalSeconds / 60;
-        int seconds = totalSeconds % 60;
-        return String.format(Locale.ROOT, "%d:%02d", minutes, seconds);
+        long totalSeconds = (ticks + 19L) / 20L;
+        return formatCompactSeconds(totalSeconds);
     }
 
     public static String formatCooldownMs(long ms) {
@@ -135,11 +132,25 @@ public final class HudRenderData {
             return "0s";
         }
         long totalSeconds = (ms + 999L) / 1000L;
+        return formatCompactSeconds(totalSeconds);
+    }
+
+    /**
+     * Compact Statusworks-compatible unit formatting:
+     * under 60s -> Xs; under 60m -> ceil(seconds / 60)m; 60m and above -> ceil(seconds / 3600)h.
+     */
+    public static String formatCompactSeconds(long totalSeconds) {
+        if (totalSeconds <= 0L) {
+            return "0s";
+        }
         if (totalSeconds < 60L) {
             return totalSeconds + "s";
         }
-        long minutes = totalSeconds / 60L;
-        long seconds = totalSeconds % 60L;
-        return String.format(Locale.ROOT, "%d:%02d", minutes, seconds);
+        long minutes = (totalSeconds + 59L) / 60L;
+        if (minutes < 60L) {
+            return minutes + "m";
+        }
+        long hours = (totalSeconds + 3599L) / 3600L;
+        return hours + "h";
     }
 }

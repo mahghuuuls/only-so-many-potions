@@ -20,6 +20,10 @@ public final class ClientHudConfigCodec {
     private static final String COMMENT_HUD_ENABLED = "Master toggle for Only So Many Potions custom HUD overlays.";
     private static final String COMMENT_KEEP_ON_SCREEN =
             "Clamp HUD panels inside the visible GUI-scaled viewport across resolution and GUI-scale changes.";
+    private static final String COMMENT_ITEM_COOLDOWN_OVERLAY =
+            "Render a vanilla-style translucent cooldown sweep directly on affected potions and mana consumables in inventory and hotbar slots.";
+    private static final String COMMENT_EFFECT_DISPLAY_MODE =
+            "Effect Panel mode: AUTO (compact counter pill when Statusworks is loaded, full icons + timers otherwise), FULL, or COMPACT.";
     private static final String COMMENT_ENABLED = "Show or hide this HUD panel.";
     private static final String COMMENT_SHOW_TIMERS = "Show or hide remaining duration timers in this panel.";
     private static final String COMMENT_SHOW_SLOT_COUNTER = "Show or hide the occupied/max potion slot counter.";
@@ -82,12 +86,34 @@ public final class ClientHudConfigCodec {
         boolean keepPanelsOnScreen = readBoolean(
                 store, CAT_GENERAL, "keepPanelsOnScreen", defaults.isKeepPanelsOnScreen(), COMMENT_KEEP_ON_SCREEN, warnings
         );
+        boolean itemCooldownOverlayEnabled = readBoolean(
+                store, CAT_GENERAL, "itemCooldownOverlayEnabled", defaults.isItemCooldownOverlayEnabled(),
+                COMMENT_ITEM_COOLDOWN_OVERLAY, warnings
+        );
+
+        String rawDisplayMode = store.getRawString(
+                CAT_EFFECT, "displayMode", defaults.getEffectDisplayMode().name(), COMMENT_EFFECT_DISPLAY_MODE
+        );
+        EffectDisplayMode effectDisplayMode = EffectDisplayMode.parseOrNull(rawDisplayMode);
+        if (effectDisplayMode == null) {
+            warn(warnings, "Client HUD config " + CAT_EFFECT + ".displayMode value '" + rawDisplayMode
+                    + "' is invalid; falling back to " + defaults.getEffectDisplayMode().name() + ".");
+            effectDisplayMode = defaults.getEffectDisplayMode();
+            store.setString(CAT_EFFECT, "displayMode", effectDisplayMode.name(), COMMENT_EFFECT_DISPLAY_MODE);
+        }
 
         PanelStyle effectPanel = readPanel(store, CAT_EFFECT, defaults.getEffectPanel(), true, warnings);
         PanelStyle cooldownPanel = readPanel(store, CAT_COOLDOWN, defaults.getCooldownPanel(), false, warnings);
 
         store.saveIfChanged();
-        return new ClientHudSettings(hudEnabled, keepPanelsOnScreen, effectPanel, cooldownPanel);
+        return new ClientHudSettings(
+                hudEnabled,
+                keepPanelsOnScreen,
+                itemCooldownOverlayEnabled,
+                effectDisplayMode,
+                effectPanel,
+                cooldownPanel
+        );
     }
 
     public static void write(ConfigStore store, ClientHudSettings settings) {
@@ -98,7 +124,9 @@ public final class ClientHudConfigCodec {
 
         store.setBoolean(CAT_GENERAL, "hudEnabled", safe.isHudEnabled(), COMMENT_HUD_ENABLED);
         store.setBoolean(CAT_GENERAL, "keepPanelsOnScreen", safe.isKeepPanelsOnScreen(), COMMENT_KEEP_ON_SCREEN);
+        store.setBoolean(CAT_GENERAL, "itemCooldownOverlayEnabled", safe.isItemCooldownOverlayEnabled(), COMMENT_ITEM_COOLDOWN_OVERLAY);
 
+        store.setString(CAT_EFFECT, "displayMode", safe.getEffectDisplayMode().name(), COMMENT_EFFECT_DISPLAY_MODE);
         writePanel(store, CAT_EFFECT, safe.getEffectPanel(), true);
         writePanel(store, CAT_COOLDOWN, safe.getCooldownPanel(), false);
         store.saveAlways();

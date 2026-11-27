@@ -155,7 +155,6 @@ public final class ManaConsumableService {
                     Long.valueOf(PlayerPotionStateManager.formatRemainingSecondsCeil(remainingMs))
             );
             player.resetActiveHand();
-            player.sendContainerToPlayer(player.inventoryContainer);
             PlayerPotionStateManager.syncToClient(player, state, now, true);
             DiagnosticLogger.logTransition(
                     player.getName(),

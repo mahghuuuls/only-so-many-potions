@@ -14,7 +14,7 @@ class GameplaySettingsTest {
 
         assertTrue(defaults.isEffectCapEnabled());
         assertEquals(2, defaults.getMaxCountedEffects());
-        assertEquals(30, defaults.getDrinkingCooldownSeconds());
+        assertEquals(0, defaults.getDrinkingCooldownSeconds());
         assertEquals(30, defaults.getHealingCooldownSeconds());
         assertEquals(30, defaults.getManaCooldownSeconds());
         assertTrue(defaults.getRawIncludedEffects().isEmpty());

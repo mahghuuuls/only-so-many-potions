@@ -167,7 +167,110 @@ public final class HudLayoutEngine {
         }
     }
 
+    public static final class CompactPanelLayout {
+        private final boolean visible;
+        private final HudRect panelBounds;
+        private final HudRect textBounds;
+        private final HudRect iconBounds;
+        private final float textScale;
+
+        public CompactPanelLayout(
+                boolean visible,
+                HudRect panelBounds,
+                HudRect textBounds,
+                HudRect iconBounds,
+                float textScale) {
+            this.visible = visible;
+            this.panelBounds = panelBounds;
+            this.textBounds = textBounds;
+            this.iconBounds = iconBounds;
+            this.textScale = textScale;
+        }
+
+        public static CompactPanelLayout hidden() {
+            HudRect empty = new HudRect(0, 0, 0, 0);
+            return new CompactPanelLayout(false, empty, empty, empty, 1.0F);
+        }
+
+        public boolean isVisible() {
+            return visible;
+        }
+
+        public HudRect getPanelBounds() {
+            return panelBounds;
+        }
+
+        public HudRect getTextBounds() {
+            return textBounds;
+        }
+
+        public HudRect getIconBounds() {
+            return iconBounds;
+        }
+
+        public float getTextScale() {
+            return textScale;
+        }
+    }
+
     private HudLayoutEngine() {
+    }
+
+    /**
+     * Computes a compact pill layout showing counter text on the left and a potion icon on the right.
+     */
+    public static CompactPanelLayout computeCompactCounter(
+            PanelStyle style,
+            boolean keepPanelsOnScreen,
+            int counterUnscaledWidth,
+            int viewportWidth,
+            int viewportHeight) {
+        if (style == null || !style.isEnabled() || counterUnscaledWidth <= 0) {
+            return CompactPanelLayout.hidden();
+        }
+        int safeViewportW = Math.max(1, viewportWidth);
+        int safeViewportH = Math.max(1, viewportHeight);
+
+        float panelScale = style.getPanelScale();
+        float effectiveTextScale = panelScale * style.getTimerTextScale();
+
+        int scaledIcon = Math.max(4, Math.round(style.getIconSize() * panelScale));
+        int scaledGap = Math.max(0, Math.round(style.getEntrySpacing() * panelScale));
+        int pad = Math.max(2, Math.round(3.0F * panelScale));
+
+        int textWidth = (int) Math.ceil(Math.max(1, counterUnscaledWidth) * effectiveTextScale);
+        int textHeight = Math.max(5, (int) Math.ceil(UNSCALED_FONT_HEIGHT * effectiveTextScale));
+
+        int innerWidth = textWidth + scaledGap + scaledIcon;
+        int innerHeight = Math.max(scaledIcon, textHeight);
+        int panelWidth = innerWidth + pad * 2;
+        int panelHeight = innerHeight + pad * 2;
+
+        HudAnchor anchor = style.getAnchor();
+        int anchorX = (int) Math.round(anchor.getHorizontalFactor() * (safeViewportW - panelWidth));
+        int anchorY = (int) Math.round(anchor.getVerticalFactor() * (safeViewportH - panelHeight));
+
+        int panelX = anchorX + style.getOffsetX();
+        int panelY = anchorY + style.getOffsetY();
+
+        if (keepPanelsOnScreen) {
+            panelX = clampCoordinate(panelX, panelWidth, safeViewportW);
+            panelY = clampCoordinate(panelY, panelHeight, safeViewportH);
+        }
+
+        HudRect panelBounds = new HudRect(panelX, panelY, panelWidth, panelHeight);
+        int textX = panelX + pad;
+        int textY = panelY + pad + (innerHeight - textHeight) / 2;
+        int iconX = textX + textWidth + scaledGap;
+        int iconY = panelY + pad + (innerHeight - scaledIcon) / 2;
+
+        return new CompactPanelLayout(
+                true,
+                panelBounds,
+                new HudRect(textX, textY, textWidth, textHeight),
+                new HudRect(iconX, iconY, scaledIcon, scaledIcon),
+                effectiveTextScale
+        );
     }
 
     /**

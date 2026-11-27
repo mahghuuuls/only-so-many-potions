@@ -19,6 +19,8 @@ class HudConfigDraftValidationTest {
 
         draft.hudEnabled = false;
         draft.keepPanelsOnScreen = false;
+        draft.itemCooldownOverlayEnabled = false;
+        draft.effectDisplayMode = EffectDisplayMode.COMPACT;
         draft.effect.enabled = false;
         draft.effect.showTimers = false;
         draft.effect.showSlotCounter = false;
@@ -34,7 +36,7 @@ class HudConfigDraftValidationTest {
         draft.effect.backgroundOpacityText = "0.8";
         draft.effect.timerColorText = "#00ffaa";
 
-        draft.cooldown.enabled = false;
+        draft.cooldown.enabled = true; // toggle away from false default
         draft.cooldown.showTimers = false;
         draft.cooldown.showSlotCounter = true; // must remain false on cooldown panel
         draft.cooldown.offsetXText = "4096";
@@ -52,6 +54,8 @@ class HudConfigDraftValidationTest {
         ClientHudSettings validated = result.toValidatedSettings();
         assertFalse(validated.isHudEnabled());
         assertFalse(validated.isKeepPanelsOnScreen());
+        assertFalse(validated.isItemCooldownOverlayEnabled());
+        assertEquals(EffectDisplayMode.COMPACT, validated.getEffectDisplayMode());
         assertFalse(validated.getEffectPanel().isEnabled());
         assertFalse(validated.getEffectPanel().isShowTimers());
         assertFalse(validated.getEffectPanel().isShowSlotCounter());
@@ -67,7 +71,7 @@ class HudConfigDraftValidationTest {
         assertEquals(0.8F, validated.getEffectPanel().getBackgroundOpacity(), 0.0001F);
         assertEquals("#00FFAA", validated.getEffectPanel().getTimerColorHex());
 
-        assertFalse(validated.getCooldownPanel().isEnabled());
+        assertTrue(validated.getCooldownPanel().isEnabled());
         assertFalse(validated.getCooldownPanel().isShowTimers());
         assertFalse(validated.getCooldownPanel().isShowSlotCounter());
         assertEquals("#123456", validated.getCooldownPanel().getTimerColorHex());
@@ -177,6 +181,9 @@ class HudConfigDraftValidationTest {
     void resetFromSettingsClearsInvalidDraftErrors() {
         ClientHudSettings defaults = ClientHudSettings.defaults();
         HudConfigDraft draft = HudConfigDraft.fromSettings(defaults);
+        draft.itemCooldownOverlayEnabled = false;
+        draft.effectDisplayMode = EffectDisplayMode.COMPACT;
+        draft.cooldown.enabled = true;
         draft.effect.timerColorText = "bad";
         draft.cooldown.offsetYText = "99999";
         assertFalse(draft.validate(defaults).isValid());
@@ -184,6 +191,10 @@ class HudConfigDraftValidationTest {
         draft.resetFromSettings(defaults);
         HudConfigDraft.ValidationResult afterReset = draft.validate(defaults);
         assertTrue(afterReset.isValid());
-        assertEquals(defaults, afterReset.toValidatedSettings());
+        ClientHudSettings reset = afterReset.toValidatedSettings();
+        assertTrue(reset.isItemCooldownOverlayEnabled());
+        assertEquals(EffectDisplayMode.AUTO, reset.getEffectDisplayMode());
+        assertFalse(reset.getCooldownPanel().isEnabled());
+        assertEquals(defaults, reset);
     }
 }

@@ -99,8 +99,11 @@ class ClientHudConfigCodecTest {
         assertEquals(ClientHudSettings.defaults(), settings);
         assertTrue(settings.isHudEnabled());
         assertTrue(settings.isKeepPanelsOnScreen());
+        assertTrue(settings.isItemCooldownOverlayEnabled());
+        assertEquals(EffectDisplayMode.AUTO, settings.getEffectDisplayMode());
 
         PanelStyle effect = settings.getEffectPanel();
+        assertTrue(effect.isEnabled());
         assertEquals(HudAnchor.BOTTOM_LEFT, effect.getAnchor());
         assertEquals(8, effect.getOffsetX());
         assertEquals(-48, effect.getOffsetY());
@@ -114,6 +117,7 @@ class ClientHudConfigCodecTest {
         assertEquals("#FFFFFF", effect.getTimerColorHex());
 
         PanelStyle cooldown = settings.getCooldownPanel();
+        assertFalse(cooldown.isEnabled(), "Cooldown Panel must default to false now that item-slot sweeps are primary");
         assertEquals(HudAnchor.BOTTOM_RIGHT, cooldown.getAnchor());
         assertEquals(-8, cooldown.getOffsetX());
         assertEquals(-48, cooldown.getOffsetY());
@@ -127,6 +131,8 @@ class ClientHudConfigCodecTest {
     void clampsOutOfRangeValuesWarnsAndPreservesFullCommentsOnRepair() {
         MapConfigStore store = new MapConfigStore();
         store.values.put("general.hudEnabled", "invalid_bool");
+        store.values.put("general.itemCooldownOverlayEnabled", "maybe");
+        store.values.put("effect.displayMode", "ULTRA_WIDE");
         store.values.put("effect.anchor", "BOGUS_ANCHOR");
         store.values.put("effect.offsetX", "99999");
         store.values.put("effect.offsetY", "-99999");
@@ -146,10 +152,12 @@ class ClientHudConfigCodecTest {
         List<String> warnings = new ArrayList<>();
         ClientHudSettings settings = ClientHudConfigCodec.read(store, warnings::add);
 
-        assertEquals(14, warnings.size(), "Expected one warning per malformed/out-of-range key, got: " + warnings);
+        assertEquals(16, warnings.size(), "Expected one warning per malformed/out-of-range key, got: " + warnings);
 
         PanelStyle effect = settings.getEffectPanel();
         assertTrue(settings.isHudEnabled());
+        assertTrue(settings.isItemCooldownOverlayEnabled());
+        assertEquals(EffectDisplayMode.AUTO, settings.getEffectDisplayMode());
         assertEquals(HudAnchor.BOTTOM_LEFT, effect.getAnchor());
         assertEquals(PanelStyle.MAX_OFFSET, effect.getOffsetX());
         assertEquals(PanelStyle.MIN_OFFSET, effect.getOffsetY());
@@ -185,7 +193,14 @@ class ClientHudConfigCodecTest {
                 1.25F, 24, 0.75F, 6, HudLayoutOrientation.VERTICAL, HudGrowthDirection.UP,
                 0.2F, "#FF5500", "#FFD166"
         );
-        ClientHudSettings custom = new ClientHudSettings(false, false, customEffect, customCooldown);
+        ClientHudSettings custom = new ClientHudSettings(
+                false,
+                false,
+                false,
+                EffectDisplayMode.COMPACT,
+                customEffect,
+                customCooldown
+        );
 
         ClientHudConfigCodec.write(store, custom);
         List<String> readWarnings = new ArrayList<>();

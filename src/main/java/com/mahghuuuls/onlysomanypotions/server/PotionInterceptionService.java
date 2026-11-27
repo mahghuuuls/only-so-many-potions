@@ -8,6 +8,7 @@ import com.mahghuuuls.onlysomanypotions.policy.AllowanceEvaluation;
 import com.mahghuuuls.onlysomanypotions.policy.AllowanceEvaluator;
 import com.mahghuuuls.onlysomanypotions.policy.EffectCandidate;
 import com.mahghuuuls.onlysomanypotions.policy.EffectClassificationPolicy;
+import com.mahghuuuls.onlysomanypotions.policy.UseBlockEvaluator;
 import com.mahghuuuls.onlysomanypotions.state.CooldownType;
 import com.mahghuuuls.onlysomanypotions.state.PlayerRestrictionState;
 import com.mahghuuuls.onlysomanypotions.state.PotionContribution;
@@ -24,6 +25,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Items;
 import net.minecraft.init.MobEffects;
+import net.minecraft.item.ItemLingeringPotion;
 import net.minecraft.item.ItemPotion;
 import net.minecraft.item.ItemSplashPotion;
 import net.minecraft.item.ItemStack;
@@ -55,7 +57,9 @@ public final class PotionInterceptionService {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
-        if (!(stack.getItem() instanceof ItemPotion) || stack.getItem() instanceof ItemSplashPotion) {
+        if (!(stack.getItem() instanceof ItemPotion)
+                || stack.getItem() instanceof ItemSplashPotion
+                || stack.getItem() instanceof ItemLingeringPotion) {
             return false;
         }
         return !PotionUtils.getEffectsFromStack(stack).isEmpty();
@@ -77,7 +81,6 @@ public final class PotionInterceptionService {
         if (check.blocked) {
             sendActionBar(player, check.messageKey, check.messageArgs);
             player.resetActiveHand();
-            player.sendContainerToPlayer(player.inventoryContainer);
             PlayerPotionStateManager.syncToClient(player, state, now, true);
             DiagnosticLogger.logTransition(
                     player.getName(),
@@ -565,54 +568,32 @@ public final class PotionInterceptionService {
             Map<String, ActiveEffectSnapshot> activeSnapshots,
             GameplaySettings settings,
             long now) {
-        if (settings.getDrinkingCooldownSeconds() > 0) {
-            long drinkRem = state.getCooldownState().getRemainingMs(CooldownType.DRINKING, now);
-            if (drinkRem > 0L) {
-                return DrinkCheckResult.blocked(
-                        "DRINKING_COOLDOWN",
-                        "osmp.actionbar.blocked.drinking",
-                        Long.valueOf(formatRemainingSecondsCeil(drinkRem))
-                );
-            }
-        }
-
-        if (settings.getHealingCooldownSeconds() > 0 && containsInstantHealthCandidate(candidates, recipientUndead)) {
-            long healRem = state.getCooldownState().getRemainingMs(CooldownType.HEALING, now);
-            if (healRem > 0L) {
-                return DrinkCheckResult.blocked(
-                        "HEALING_COOLDOWN",
-                        "osmp.actionbar.blocked.healing",
-                        Long.valueOf(formatRemainingSecondsCeil(healRem))
-                );
-            }
-        }
-
+        long drinkRem = settings.getDrinkingCooldownSeconds() > 0
+                ? state.getCooldownState().getRemainingMs(CooldownType.DRINKING, now)
+                : 0L;
+        long healRem = settings.getHealingCooldownSeconds() > 0
+                ? state.getCooldownState().getRemainingMs(CooldownType.HEALING, now)
+                : 0L;
         long manaRem = ManaConsumableService.getBlockingManaRemainingMs(itemId, state, settings, now);
-        if (manaRem > 0L) {
-            return DrinkCheckResult.blocked(
-                    "MANA_COOLDOWN",
-                    "osmp.actionbar.blocked.mana",
-                    Long.valueOf(formatRemainingSecondsCeil(manaRem))
-            );
-        }
+        boolean configuredMana = ManaConsumableService.isConfiguredManaItem(itemId, settings);
 
-        AllowanceEvaluation eval = AllowanceEvaluator.evaluate(
+        UseBlockEvaluator.Decision decision = UseBlockEvaluator.evaluateDrink(
                 candidates,
+                recipientUndead,
+                drinkRem,
+                healRem,
+                manaRem,
+                configuredMana,
                 state.getAllowanceState().getOccupiedEffectIds(),
                 activeSnapshots,
                 settings.getClassificationPolicy(),
                 settings.isEffectCapEnabled(),
                 settings.getMaxCountedEffects()
         );
-        if (eval.isBlockedByCap()) {
-            return DrinkCheckResult.blocked(
-                    "POTION_CAP",
-                    "osmp.actionbar.blocked.cap",
-                    Integer.valueOf(eval.getOccupiedBefore()),
-                    Integer.valueOf(eval.getMaxSlots())
-            );
+        if (decision.isBlocked()) {
+            return DrinkCheckResult.blocked(decision.getReasonCode(), decision.getMessageKey(), decision.getMessageArgs());
         }
-        return DrinkCheckResult.allowed(eval);
+        return DrinkCheckResult.allowed(decision.getEvaluation());
     }
 
     private static DrinkCheckResult checkDrinkEligibility(
@@ -631,18 +612,6 @@ public final class PotionInterceptionService {
                 settings,
                 now
         );
-    }
-
-    private static boolean containsInstantHealthCandidate(List<EffectCandidate> candidates, boolean recipientUndead) {
-        if (recipientUndead) {
-            return false;
-        }
-        for (EffectCandidate candidate : candidates) {
-            if (candidate.isInstant() && "minecraft:instant_health".equals(candidate.getEffectId())) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public static final class DrinkCheckResult {

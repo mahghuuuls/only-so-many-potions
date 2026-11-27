@@ -1,6 +1,7 @@
 package com.mahghuuuls.onlysomanypotions.client;
 
 import com.mahghuuuls.onlysomanypotions.client.layout.ClientHudSettings;
+import com.mahghuuuls.onlysomanypotions.client.layout.EffectDisplayMode;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudColorParser;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudLayoutEngine;
 import com.mahghuuuls.onlysomanypotions.client.layout.HudRenderData;
@@ -22,6 +23,7 @@ import net.minecraft.potion.PotionEffect;
 import net.minecraft.potion.PotionUtils;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
+import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 import net.minecraftforge.fml.relauncher.Side;
@@ -37,8 +39,16 @@ public class HudOverlayRenderer extends Gui {
     private ItemStack drinkingIconStack;
     private ItemStack manaIconStack;
     private boolean liveHudSuppressed;
+    private Boolean statusworksLoaded;
 
     public HudOverlayRenderer() {
+    }
+
+    public boolean isStatusworksLoaded() {
+        if (statusworksLoaded == null) {
+            statusworksLoaded = Boolean.valueOf(Loader.isModLoaded("statusworks"));
+        }
+        return statusworksLoaded.booleanValue();
     }
 
     private ItemStack getDrinkingIconStack() {
@@ -130,7 +140,16 @@ public class HudOverlayRenderer extends Gui {
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
 
         try {
-            renderEffectPanel(mc, font, settings.getEffectPanel(), settings.isKeepPanelsOnScreen(), data, viewportWidth, viewportHeight);
+            renderEffectPanel(
+                    mc,
+                    font,
+                    settings.getEffectPanel(),
+                    settings.getEffectDisplayMode(),
+                    settings.isKeepPanelsOnScreen(),
+                    data,
+                    viewportWidth,
+                    viewportHeight
+            );
             renderCooldownPanel(mc, font, settings.getCooldownPanel(), settings.isKeepPanelsOnScreen(), data, viewportWidth, viewportHeight);
         } finally {
             RenderHelper.disableStandardItemLighting();
@@ -146,6 +165,7 @@ public class HudOverlayRenderer extends Gui {
             Minecraft mc,
             FontRenderer font,
             PanelStyle style,
+            EffectDisplayMode displayMode,
             boolean keepOnScreen,
             HudRenderData data,
             int viewportWidth,
@@ -154,6 +174,39 @@ public class HudOverlayRenderer extends Gui {
             return;
         }
         List<HudRenderData.EffectEntry> effects = data.getEffects();
+        if (!data.isPreview() && effects.isEmpty()) {
+            return;
+        }
+
+        EffectDisplayMode effectiveMode = (displayMode != null ? displayMode : EffectDisplayMode.AUTO)
+                .resolve(isStatusworksLoaded());
+        if (effectiveMode == EffectDisplayMode.COMPACT) {
+            String counterText = data.isCapEnabled()
+                    ? I18n.format("osmp.hud.slots", effects.size(), data.getMaxCountedEffects())
+                    : Integer.toString(effects.size());
+            HudLayoutEngine.CompactPanelLayout compact = HudLayoutEngine.computeCompactCounter(
+                    style,
+                    keepOnScreen,
+                    font.getStringWidth(counterText),
+                    viewportWidth,
+                    viewportHeight
+            );
+            if (!compact.isVisible()) {
+                return;
+            }
+            drawPanelBackground(compact.getPanelBounds(), style.getBackgroundOpacity());
+            drawScaledString(
+                    font,
+                    counterText,
+                    compact.getTextBounds().getX(),
+                    compact.getTextBounds().getY(),
+                    compact.getTextScale(),
+                    style.getTimerColorRgb()
+            );
+            drawItemStackIcon(mc, getDrinkingIconStack(), compact.getIconBounds());
+            return;
+        }
+
         boolean showHeader = style.isShowSlotCounter() && data.isCapEnabled();
         String headerText = showHeader
                 ? I18n.format("osmp.hud.slots", effects.size(), data.getMaxCountedEffects())
@@ -330,6 +383,10 @@ public class HudOverlayRenderer extends Gui {
         }
 
         ItemStack iconStack = (kind == HudRenderData.CooldownKind.MANA) ? getManaIconStack() : getDrinkingIconStack();
+        drawItemStackIcon(mc, iconStack, bounds);
+    }
+
+    private void drawItemStackIcon(Minecraft mc, ItemStack iconStack, HudLayoutEngine.HudRect bounds) {
         GlStateManager.pushMatrix();
         GlStateManager.translate(bounds.getX(), bounds.getY(), 0.0F);
         GlStateManager.scale(bounds.getWidth() / 16.0F, bounds.getHeight() / 16.0F, 1.0F);

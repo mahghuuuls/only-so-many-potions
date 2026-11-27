@@ -114,16 +114,22 @@ public final class HudConfigDraft {
 
     public boolean hudEnabled;
     public boolean keepPanelsOnScreen;
+    public boolean itemCooldownOverlayEnabled;
+    public EffectDisplayMode effectDisplayMode;
     public final PanelDraft effect;
     public final PanelDraft cooldown;
 
     private HudConfigDraft(
             boolean hudEnabled,
             boolean keepPanelsOnScreen,
+            boolean itemCooldownOverlayEnabled,
+            EffectDisplayMode effectDisplayMode,
             PanelDraft effect,
             PanelDraft cooldown) {
         this.hudEnabled = hudEnabled;
         this.keepPanelsOnScreen = keepPanelsOnScreen;
+        this.itemCooldownOverlayEnabled = itemCooldownOverlayEnabled;
+        this.effectDisplayMode = effectDisplayMode != null ? effectDisplayMode : EffectDisplayMode.AUTO;
         this.effect = effect;
         this.cooldown = cooldown;
     }
@@ -133,6 +139,8 @@ public final class HudConfigDraft {
         return new HudConfigDraft(
                 safe.isHudEnabled(),
                 safe.isKeepPanelsOnScreen(),
+                safe.isItemCooldownOverlayEnabled(),
+                safe.getEffectDisplayMode(),
                 PanelDraft.fromStyle(safe.getEffectPanel()),
                 PanelDraft.fromStyle(safe.getCooldownPanel())
         );
@@ -142,6 +150,8 @@ public final class HudConfigDraft {
         ClientHudSettings safe = settings != null ? settings : ClientHudSettings.defaults();
         this.hudEnabled = safe.isHudEnabled();
         this.keepPanelsOnScreen = safe.isKeepPanelsOnScreen();
+        this.itemCooldownOverlayEnabled = safe.isItemCooldownOverlayEnabled();
+        this.effectDisplayMode = safe.getEffectDisplayMode();
         copyPanel(PanelDraft.fromStyle(safe.getEffectPanel()), this.effect);
         copyPanel(PanelDraft.fromStyle(safe.getCooldownPanel()), this.cooldown);
     }
@@ -184,7 +194,15 @@ public final class HudConfigDraft {
                 errors
         );
 
-        ClientHudSettings preview = new ClientHudSettings(hudEnabled, keepPanelsOnScreen, effectPreview, cooldownPreview);
+        EffectDisplayMode safeMode = effectDisplayMode != null ? effectDisplayMode : fallback.getEffectDisplayMode();
+        ClientHudSettings preview = new ClientHudSettings(
+                hudEnabled,
+                keepPanelsOnScreen,
+                itemCooldownOverlayEnabled,
+                safeMode,
+                effectPreview,
+                cooldownPreview
+        );
         ClientHudSettings validated = errors.isEmpty() ? preview : null;
         return new ValidationResult(errors, validated, preview);
     }
