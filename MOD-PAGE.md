@@ -1,4 +1,5 @@
 Limits active potion buff stacking to configurable **Potion Slots** and adds independent cooldowns for potion healing, optional potion drinking, and supported mana flasks, with item-slot cooldown sweeps and a configurable HUD. Non-potion buffs, healing, and unrelated mana sources remain untouched.
+<br>
 
 <span style="color:#d6a100">**AI usage disclaimer:** This mod was developed with AI-agent assistance using [this agent workflow](https://github.com/mahghuuuls/minecraft-1.12.2-mod-agent-workflow). The project owner reviewed the work during development.</span>
 
